@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Day-ahead forecasting of Italian electricity demand: from baselines to attention</title>
+<style>
+  @page { size: A4; margin: 2cm; }
+  html { font-size: 11pt; }
+  body {
+    font-family: Georgia, "Times New Roman", "Liberation Serif", serif;
+    font-size: 11pt;
+    line-height: 1.27;
+    color: #111;
+    margin: 0 auto;
+    padding: 1.6cm 1.2cm;
+    max-width: 21cm;
+    background: #fff;
+  }
+  .titleblock { text-align: center; margin: 0 0 13pt; }
+  h1 { font-size: 17pt; line-height: 1.2; font-weight: bold; margin: 0 0 7pt; }
+  .subtitle { font-size: 11pt; margin: 0 0 3pt; }
+  .student { font-size: 11pt; margin: 0; text-align: center; }
+  h2 { font-size: 12.5pt; font-weight: bold; margin: 11pt 0 3pt; page-break-after: avoid; break-after: avoid; }
+  p { margin: 0 0 5pt; text-align: justify; hyphens: auto; }
+  figure { margin: 5pt auto 6pt; text-align: center; page-break-inside: avoid; break-inside: avoid; }
+  figure img { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+  figcaption { font-size: 8.6pt; line-height: 1.22; text-align: left; margin-top: 3pt; color: #222; }
+  table { border-collapse: collapse; width: 100%; margin: 4pt auto 7pt; font-size: 8.2pt; line-height: 1.16; page-break-inside: avoid; break-inside: avoid; }
+  caption { caption-side: top; text-align: left; font-size: 8.6pt; line-height: 1.22; padding: 0 0 3pt; color: #111; }
+  th, td { padding: 1.8pt 3.5pt; border-top: 0.4pt solid #666; border-bottom: 0.4pt solid #666; vertical-align: top; }
+  thead th { border-top: 0.9pt solid #111; border-bottom: 0.7pt solid #111; font-weight: bold; }
+  tbody tr:last-child td { border-bottom: 0.9pt solid #111; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  td.c, th.c { text-align: center; }
+  .tnote { font-size: 8.2pt; line-height: 1.22; margin: -3pt 0 7pt; }
+  code { font-family: "Menlo", "Courier New", monospace; font-size: 9pt; }
+  .refs p { text-indent: -1.2em; padding-left: 1.2em; margin-bottom: 4pt; text-align: left; }
+  .avoidbreak { page-break-inside: avoid; break-inside: avoid; }
+  @media print {
+    body { padding: 0; max-width: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="titleblock">
+  <h1>Day-ahead forecasting of Italian electricity demand: from baselines to attention</h1>
+  <p class="subtitle" style="text-align:center; margin-bottom:3pt;">Time Series course project, Prof. Belotti, a.y. 2026/27</p>
+  <p class="student">Student: ____________</p>
+</div>
+
+<h2>1 Introduction and question</h2>
+
+<p>We study a day-ahead load forecasting problem on the Italian national electricity system. Given the hourly load observed up to the end of day D&minus;1, we ask how well the 24 hourly values of day D can be forecast, and how a ladder of simple baselines compares with learned temporal models. Terna's published day-ahead forecast is used only as an external reference, never as an input. The work follows the six lectures of the course in order: problem and samples, evaluation and leakage, baselines and feature-based regression, recurrent models, convolutional models, and attention models. In the final step the model chosen on 2019 validation is refitted on training plus validation data and scored once on 2020 test days.</p>
+
+<p>Two questions guide the project. The first is practical: how much does model complexity add over a careful weekly seasonal naive and a linear model with calendar features? The second is methodological: can the comparison remain honest when the test period contains a shock such as the spring 2020 lockdown? Our short answer is that the learned models need calendar information to be useful; that the frozen GRU clearly beats Ridge overall on test (802.6 versus 909.8 MW MAE) but does not beat Terna (719.8 MW); and that outside the lockdown the GRU mean and Ridge are essentially tied in MAE, so the test result is a mix of normal-period performance and regime failure.</p>
+
+<h2>2 Data</h2>
+
+<p>We use the hourly Italian national load series from 1 January 2015 to 30 September 2020. The source is Terna's load data published through the ENTSO-E Transparency Platform and redistributed in the Open Power System Data time series package, version 2020-10-06. The file has 50,398 hourly rows, from 2015-01-01 01:00 UTC to 2020-09-30 22:00 UTC, on a complete one-hour grid. We keep the UTC and local (CET/CEST) timestamps, actual load, Terna's day-ahead forecast, and actual solar and wind generation. Load has no missing values. Missingness is concentrated in solar (6,597 cells) and wind (8,743 cells); Terna's forecast is missing 24 values, all in October 2016 inside the training period.</p>
+
+<p>Calendar features are derived in Europe/Rome local time. Local days are not all 24 hours long: 2,088 complete local days coexist with six spring DST Sundays of 23 hours, five autumn DST Sundays of 25 hours, and partial first and last days (22 and 1 rows). Because calendar effects follow the local wall clock, we keep local time for calendar features and later exclude the eleven 23- or 25-hour days from the set of target days (decision 6). The sample contains 76 Italian public holiday dates.</p>
+
+<p>The exploratory figures show three regularities that shape the modelling. First, there is a strong daily profile and a clear weekday/weekend contrast. In the typical week of 13&ndash;19 May 2019 (Figure 2) the mean load is 31,262.1 MW; weekday means lie between 32,428.0 and 33,834.0 MW, while Saturday averages 27,945.0 MW and Sunday 24,068.0 MW. Monthly means range from 29,229.0 MW in April to 37,309.0 MW in July (notebook 01). Second, holidays dominate the deviations from the regular profile (Figure 4). Relative to regular non-holiday, non-August days (1,838 days, 33,356.2 MW), other public holidays (64 days) average 23,957.6 MW, a change of &minus;28.18% relative to regular days, and Ferragosto (15 August, 6 days) averages 24,115.6 MW, a change of &minus;27.70%. Non-holiday days in August (180 days) show a change of only &minus;3.64% at 32,142.7 MW. A model without calendar information cannot know in advance that a Tuesday is Ferragosto. Third, the autocorrelation function (Figure 6) has persistent daily and weekly cycles: 0.9617 at lag 1, a local peak of 0.7872 at lag 24, 0.5764 at lag 48 and 0.5234 at lag 72, its highest post-lag-1 peak of 0.8969 at lag 168, and another weekly peak of 0.8253 at lag 336. Lag 168 exceeds lag 24 because one week repeats both the hour of the day and the weekday. These peaks support a lookback of one week and a horizon of one day; they are descriptive diagnostics, not causal evidence.</p>
+
+<figure>
+  <img src="../figures/02_typical_week_profile.png" alt="Heat map of load by weekday and hour for the typical week 13-19 May 2019" style="width:82%;">
+  <figcaption>Figure 2. Typical week 13&ndash;19 May 2019: mean load (GW) by weekday and local hour. The week has no public holiday, lies outside August and outside the COVID period (notebook 01).</figcaption>
+</figure>
+
+<figure>
+  <img src="../figures/04_holiday_august_profiles.png" alt="Mean daily load profiles for regular days, public holidays, August and Ferragosto" style="width:76%;">
+  <figcaption>Figure 4. Mean daily load profile by day type: regular non-holiday non-August days, other public holidays, non-holiday August days and Ferragosto (15 August).</figcaption>
+</figure>
+
+<figure>
+  <img src="../figures/06_acf_400_lags.png" alt="Autocorrelation of hourly load up to 400 lags" style="width:80%;">
+  <figcaption>Figure 6. Autocorrelation of hourly load up to lag 400, computed with numpy only; dashed lines mark lags 24, 168 and 336 hours.</figcaption>
+</figure>
+
+<p>The data also contain one large regime break. The spring 2020 lockdown weeks (9 March to 3 May 2020) average 25,196.4 MW, against 31,191.9 MW in the same ISO weeks of 2019. Mean hourly load over target hours is 33,165.9 MW in training (std 7,525.1 MW), 33,627.7 MW in validation (std 7,720.5 MW) and 30,896.8 MW in test (std 7,461.1 MW). Any model evaluated on 2020 has to face this shift.</p>
+
+<h2>3 Problem formulation</h2>
+
+<p>For a target day D the forecast origin is 00:00 local time at the start of D, which is the end of D&minus;1. The input is the window of L = 168 hourly load values immediately before the origin: in normal weeks it covers the seven local days D&minus;7 to D&minus;1 up to 23:00, and across a DST change it is still 168 elapsed hours. The target is the vector Y<sub>D</sub> of the 24 hourly loads of day D, from 00:00 to 23:00 local time. We predict the whole vector directly from the same input window (direct multi-output), so there is no recursive feedback of earlier forecasts into later hours and one model covers all 24 horizons. Errors are still evaluated hour by hour, because difficulty is not uniform over the day.</p>
+
+<p>One sample is one (168-hour window, 24-hour target) pair per complete local day D. With L = 168 and H = 24 the tensors have shapes X [2081, 168, 1] and Y [2081, 24]: 2,081 target days from 2015-01-09 to 2020-09-30, with 2,069 one-day gaps and 11 two-day gaps where DST Sundays are skipped as targets. Assertions in notebook 01 check that every input window ends strictly before its origin and every target contains exactly the 24 hours of D.</p>
+
+<table>
+  <caption>Table 1. Variables and their availability at the 00:00 origin of day D.</caption>
+  <thead>
+    <tr><th style="width:21%;">Variable</th><th style="width:29%;">Role</th><th>Availability at origin</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>load_mw (past 168 h)</td><td>Past-observed dynamic; input channel and target history</td><td>Known up to the origin; then becomes the target</td></tr>
+    <tr><td>solar_mw, wind_mw</td><td>Past-observed dynamic covariates</td><td>Realized generation known only up to the origin</td></tr>
+    <tr><td>hour of day, weekday, public holiday, month</td><td>Known-future calendar features (13 columns: weekday one-hot Mon&ndash;Sun, is_holiday_D, is_holiday_Dm1, is_holiday_Dm7, month sin/cos, is_bridge_D)</td><td>Deterministic functions of the local calendar, known for all of day D</td></tr>
+    <tr><td>static covariates</td><td>None</td><td>Single national series; no regional, plant or unit-specific variable</td></tr>
+    <tr><td>terna_forecast_mw</td><td>External benchmark only</td><td>Day-ahead forecast of the target; not used as an input feature</td></tr>
+  </tbody>
+</table>
+
+<p>Realized day-D solar and wind generation is not known at the 00:00 origin and is missing for part of the sample; future generation also depends on future weather. We therefore do not use day-D solar or wind as known-future covariates. They could enter as extra past-observed channels or be replaced by weather forecasts issued before the origin, which this dataset does not contain.</p>
+
+<p>The column terna_forecast_mw is Terna's own day-ahead forecast for the same target hours. It is not an observed driver: it is a competing forecast of the target itself. Using it as an input would pass target information into the model and make any comparison circular, since a model that receives Terna's forecast could simply copy it. We keep it only as an external benchmark that is never used as a feature, never used for model selection, and scored on the same target hours as our forecasts (decision 2).</p>
+
+<h2>4 Evaluation protocol and leakage control</h2>
+
+<p>The split is chronological by target day: training covers 2015-01-09 to 2018-12-31 (1,445 samples), validation covers 2019-01-01 to 2019-12-31 (363 samples, all four seasons) and test covers 2020-01-01 to 2020-09-30 (273 samples). A sample belongs to the partition of its target day, not of its input window (operational-context partitioning). The first validation samples therefore use input hours from the last week of December 2018 and the first test samples hours from the last week of December 2019; at their 00:00 origins those hours have already been observed, which is the information a forecaster would have on 1 January 2019 or 2020.</p>
+
+<p>No embargo is needed in this fixed-origin design with one non-overlapping target day per sample. Target days never cross partitions, inputs only look backwards, and no training input contains an hour that belongs to a validation or test target: notebook 02 checks that the 35,016 distinct training input hours and the 15,264 validation-plus-test target hours share zero hours (shared hours = 0). An embargo would only remove legitimately observed history at the start of validation and test. The overlap that does exist is within partitions: consecutive daily samples share 144 of their 168 input hours, (168 &minus; 24) / 168 = 0.8571, so the 2,081 windows are not 2,081 independent examples and the results should be read as evidence from a limited number of effectively distinct periods.</p>
+
+<p>Standardization is a fitted transformation, so it is fitted on training targets only (<code>fit_scaler</code> / <code>apply_scaler</code> in <code>src/splits.py</code>). The training mean is 33,165.9 MW and the standard deviation is 7,525.1 MW (<code>results/scaler.json</code>). Fitting on all data would have leaked the 2020 drop: the wrong all-data mean is 32,948.8 MW and std 7,595.2 MW, which moves the standardized training mean from 0.000 to +0.029 and makes the test period look closer to training than it is (test mean &minus;0.302 instead of &minus;0.270). For the final test run the scaler is refitted on training plus validation only, as fixed in advance.</p>
+
+<p>Early stopping is a model-selection decision and therefore never sees the 2019 validation partition. Inside the 1,445 training days, the chronological last 20%, 289 days from 2018-03-16 to 2018-12-31, is inner-validation and the first 1,156 days from 2015-01-09 to 2018-03-15 is inner-train. EarlyStopping monitors inner-validation MSE on standardized targets with patience 10 and restores the best weights; 2019 is predicted only after training and used only to compare fixed configurations. For Ridge the analogous protection is the TimeSeriesSplit described in Section 5.</p>
+
+<p>The test protocol was written down before any forecast model was built (decision 10; notebook 02, section 6). After model selection on validation, preprocessing and the selected model are refitted on training plus validation (1,808 days, 2015-01-09 to 2019-12-31) and the test partition is evaluated once, using MAE, RMSE and MAPE on the original MW scale. We report overall metrics, slices by forecast hour (1 to 24), by calendar month, and separately for the lockdown period 2020-03-09 to 2020-05-03 (55 days) and the remaining test days (218 days). Terna is scored on identical target hours; its 24 missing values lie in October 2016, inside training, and 0 days are dropped in validation and test. The 2020 test partition was not scored in notebooks 03&ndash;06 (each prints &ldquo;Test samples scored: 0&rdquo;). The split and lockdown window are shown in Figure 7.</p>
+
+<figure>
+  <img src="../figures/07_split_timeline.png" alt="Chronological split of hourly load with train, validation, test and lockdown window" style="width:80%;">
+  <figcaption>Figure 7. Chronological split of hourly load coloured by the target-day partition: train (1,445 days), validation (363 days) and test (273 days). The shaded band marks the lockdown period 9 March to 3 May 2020.</figcaption>
+</figure>
+
+<h2>5 Models</h2>
+
+<p>All models use the same windows, the same information set at the origin and the same partitions. We describe them in the order in which they were built.</p>
+
+<p><em>Baseline ladder.</em> Following Lecture 3 we start from fixed formulas. (a) The constant baseline predicts for each forecast hour the training mean of that hour (24 constants; MAE 4,312.8 MW on validation). (b) Persistence day-ahead repeats day D&minus;1: the last 24 window hours, positions 144 to 167 (3,208.4 MW). (c) Weekly seasonal naive repeats the same hours of day D&minus;7, positions 0 to 23 (2,105.5 MW). (d) A simple combination averages (b) and (c) with equal weights (2,243.8 MW). A mean of the same weekday over several past weeks is not available with L = 168 because the window contains only one previous week. (e) Terna's day-ahead forecast is an external reference only.</p>
+
+<p><em>Ridge regression with causal features.</em> The direct multi-output Ridge model predicts the 24-hour vector from 83 features in three blocks. The lag block has 48 position-preserving lags: the 24 hours of day D&minus;1 (positions 144 to 167) and the 24 hours of day D&minus;7 (positions 0 to 23). The calendar block has 13 known-in-advance features of day D: weekday one-hot Mon&ndash;Sun, is_holiday_D, is_holiday_Dm1, is_holiday_Dm7, month sin and cos, and an Italian bridge-day flag. The summary block adds 22 columns: daily mean, minimum and maximum over each of the seven window days (21 columns) plus the mean of the last three window hours, positions 165 to 167. Every load-derived feature reads only window positions 0 to 167, strictly before the origin; a perturbation test replaces all loads at or after the origin of a validation day with a sentinel and leaves the feature vector unchanged. Targets stay in MW and features are standardized on training data only. Alpha is chosen by expanding-window TimeSeriesSplit(n_splits=5) inside the training partition alone: five folds with training sizes growing from 245 to 1,205 days and 240 held-out training days each, an alpha grid np.logspace(-2, 3, 12) from 0.01 to 1,000, and the feature scaler refitted on each fold's training days. The selected alphas are 1.8738 for lags only (CV MAE 1,185.1 MW), 5.3367 for lags plus calendar (828.5 MW) and 5.3367 for the full 83-feature model (827.6 MW). The ablation changes one block at a time: validation MAE falls from 1,075.2 MW (48 features) to 815.7 MW (61 features; calendar is the largest gain) and 798.4 MW (83 features).</p>
+
+<p><em>Recurrent models: LSTM and GRU.</em> The recurrent models are standard keras.layers.LSTM and keras.layers.GRU with default arguments, run on CPU with the PyTorch backend. Eight configurations cross the cell type (LSTM, GRU), input (load window only, or load window plus calendar fusion) and hidden size (32 or 64). One recurrent layer reads the 168 standardized load values; its last hidden state either feeds Dense(24) directly (load-only models) or is concatenated with the 13 standardized calendar features of day D and passed through Dense(32, relu) and Dense(24) (calendar-fusion models). Hidden size H<sub>hidden</sub> = 32 or 64 is the recurrent state dimension, not the forecast horizon, which is fixed at 24 by the output layer. Parameter counts are in Table 2: the GRU is lighter than the LSTM at equal hidden size because it has two gates instead of four (for example 16,152 versus 20,184 parameters for hidden 64 with calendar). Each configuration is trained with seeds 11, 22 and 33 (24 runs, 5,233.3 s or 87.2 min wall-clock on six CPU worker processes). We report mean and standard deviation across seeds and use the median-MAE seed for error plots and diagnostics rather than the luckiest run.</p>
+
+<p><em>Convolutional models: causal CNN and dilated TCN stacks.</em> Four convolutional architectures use standard Keras layers. All Conv1D layers use stride 1 and causal padding, so the output keeps length 168 and each feature-map position t summarizes only input hours up to t. This does not prevent target leakage in our fixed-window setting, because all 168 inputs already precede the origin; a probe on one validation window gives a maximum output change at positions up to 100 of 0.000000 with causal padding versus 0.604744 with same padding after perturbing later inputs. Causal padding matters because it fixes the meaning of every position, anchors the last position at 23:00 of D&minus;1, and leaves the stack reusable for streaming updates (decision 25). The slide formula RF = 1 + &sum;<sub>l</sub> (K<sub>l</sub> &minus; 1) d<sub>l</sub> gives the receptive field. plain_cnn_load uses two causal Conv1D(32, K=5) layers, MaxPooling1D(2) and GlobalAveragePooling1D before Dense(24); its convolution stack has RF 9 hours (0.375 days), but global average pooling averages all 84 pooled positions, so the head still sees a whole-window summary. tcn_k3_calendar is a dilated stack with K=3 and dilations 1, 2, 4, 8, 16, 32, 64, residual Add stages where shapes match, last time step concatenated with the 13 calendar features and Dense(32, relu) &rarr; Dense(24); its RF is 255 hours (10.625 days). tcn_k3_load removes the calendar input; tcn_k2_calendar is a seasonal variant with K=2 and dilations 1 to 128, an RF of 256 hours (10.667 days) and fewer parameters than the K=3 calendar model (16,920 versus 21,016). For the two dilated TCN stacks the theoretical RF exceeds the 168-hour window; taps older than the window are left-padding zeros and carry no information. The 12 runs (4 architectures &times; 3 seeds) took 257.3 s (4.3 min) on four workers.</p>
+
+<p><em>Attention models: patch Transformer.</em> Three attention architectures use only standard Keras layers: Dense, Embedding, Reshape, MultiHeadAttention, Add, LayerNormalization, GlobalAveragePooling1D and Concatenate. The raw model, raw_transformer_calendar, treats each of the 168 hours as a token: Dense(32) projection plus a learned positional embedding Embedding(168, 32), one encoder block with MultiHeadAttention (4 heads, key_dim = 8), residual Add and LayerNormalization, a feed-forward network Dense(64, relu) &rarr; Dense(32) with a second residual and LayerNormalization, then GlobalAveragePooling1D, concatenation with the 13 calendar features, Dense(32, relu) and Dense(24). The patch model, patch_transformer_calendar, is inspired by PatchTST: the 168 hours are reshaped into 7 non-overlapping daily patches of 24 hours, each projected to 32 dimensions by Dense(32) and given a learned Embedding(7, 32); the same encoder block and calendar head follow. patch_transformer_load keeps the patch tokenization but removes the calendar input. Patching reduces the number of tokens from 168 to 7 and the pairwise attention scores per head from 168<sup>2</sup> = 28,224 to 7<sup>2</sup> = 49, 576 times fewer. Positional embeddings are needed because self-attention alone is permutation equivariant, and calendar information is supplied separately. Full self-attention inside the observed 168-hour window is not leakage: every token ends before the 00:00 origin. The 9 runs (3 architectures &times; 3 seeds) took 163.0 s (2.7 min) on four workers, with per-run times from 16.8 to 157.9 s.</p>
+
+<table>
+  <caption>Table 2. Model variants, parameter counts and structural span. RF is the slide-formula receptive field of the convolution stack; for the plain CNN the global average pooling still summarizes all 84 pooled positions.</caption>
+  <thead>
+    <tr><th style="width:22%;">Model / variant</th><th>Structure</th><th class="num" style="width:13%;">Parameters</th><th style="width:22%;">Span</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Baseline ladder</td><td>Constant, persistence (D&minus;1), weekly seasonal naive (D&minus;7), equal-weight average</td><td class="num">24 hourly means (constant); none for naives</td><td>&mdash;</td></tr>
+    <tr><td>Ridge, lags only</td><td>Position-preserving lags, alpha 1.8738</td><td class="num">48 features</td><td>&mdash;</td></tr>
+    <tr><td>Ridge, lags + calendar</td><td>61 features, alpha 5.3367</td><td class="num">61 features</td><td>&mdash;</td></tr>
+    <tr><td>Ridge, lags + calendar + daily</td><td>83 features, alpha 5.3367</td><td class="num">83 features</td><td>&mdash;</td></tr>
+    <tr><td>LSTM load h32 / h64</td><td>Standard LSTM &rarr; Dense(24)</td><td class="num">5,144 / 18,456</td><td>&mdash;</td></tr>
+    <tr><td>LSTM calendar h32 / h64</td><td>LSTM + 13 calendar &rarr; Dense(32) &rarr; Dense(24)</td><td class="num">6,616 / 20,184</td><td>&mdash;</td></tr>
+    <tr><td>GRU load h32 / h64</td><td>Standard GRU &rarr; Dense(24)</td><td class="num">4,152 / 14,424</td><td>&mdash;</td></tr>
+    <tr><td>GRU calendar h32 / h64</td><td>GRU + 13 calendar &rarr; Dense(32) &rarr; Dense(24)</td><td class="num">5,624 / 16,152</td><td>&mdash;</td></tr>
+    <tr><td>plain_cnn_load</td><td>2 &times; Conv1D(32, K=5) causal; MaxPool(2); GAP; Dense(24)</td><td class="num">6,136</td><td>RF 9 h (0.375 days)</td></tr>
+    <tr><td>tcn_k3_load</td><td>K=3, dilations 1&ndash;64, residual Add; Dense(24)</td><td class="num">19,544</td><td>RF 255 h (10.625 days)</td></tr>
+    <tr><td>tcn_k3_calendar</td><td>Same dilated stack + calendar fusion head</td><td class="num">21,016</td><td>RF 255 h (10.625 days)</td></tr>
+    <tr><td>tcn_k2_calendar</td><td>K=2, dilations 1&ndash;128, residual Add; calendar fusion head</td><td class="num">16,920</td><td>RF 256 h (10.667 days)</td></tr>
+    <tr><td>raw_transformer_calendar</td><td>168 hourly tokens, 1 encoder block (4 heads), calendar fusion</td><td class="num">16,248</td><td>T = 168; 28,224 scores/head</td></tr>
+    <tr><td>patch_transformer_load</td><td>7 daily patches of 24 h, 1 encoder block, no calendar</td><td class="num">10,360</td><td>T = 7; 49 scores/head</td></tr>
+    <tr><td>patch_transformer_calendar</td><td>7 daily patches of 24 h, 1 encoder block, calendar fusion</td><td class="num">11,832</td><td>T = 7; 49 scores/head</td></tr>
+  </tbody>
+</table>
+
+<h2>6 Validation results</h2>
+
+<table>
+  <caption>Table 3. Validation results on 2019 (363 target days): best model of each family, the full baseline ladder and Terna. Neural rows are mean &plusmn; standard deviation over seeds 11/22/33.</caption>
+  <thead>
+    <tr><th>Model</th><th class="num">MAE (MW)</th><th class="num">RMSE (MW)</th><th class="num">MAPE (%)</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Constant hourly training mean</td><td class="num">4,312.8</td><td class="num">5,515.1</td><td class="num">13.29</td></tr>
+    <tr><td>Persistence day-ahead (day D&minus;1)</td><td class="num">3,208.4</td><td class="num">5,057.9</td><td class="num">9.82</td></tr>
+    <tr><td>Weekly seasonal naive (day D&minus;7)</td><td class="num">2,105.5</td><td class="num">3,505.3</td><td class="num">6.50</td></tr>
+    <tr><td>Equal-weight average of persistence and weekly naive</td><td class="num">2,243.8</td><td class="num">3,289.3</td><td class="num">6.88</td></tr>
+    <tr><td>Ridge, lags + calendar + daily (83 features, alpha 5.3367)</td><td class="num">798.4</td><td class="num">1,346.1</td><td class="num">2.45</td></tr>
+    <tr><td>Best RNN: GRU calendar h64 (16,152 parameters)</td><td class="num">689.6 &plusmn; 13.2</td><td class="num">1,014.9 &plusmn; 24.1</td><td class="num">2.08 &plusmn; 0.04</td></tr>
+    <tr><td>Best CNN: tcn_k2_calendar (16,920 parameters)</td><td class="num">753.3 &plusmn; 17.7</td><td class="num">1,100.0 &plusmn; 46.0</td><td class="num">2.28 &plusmn; 0.07</td></tr>
+    <tr><td>Best attention: patch_transformer_calendar (11,832 parameters)</td><td class="num">699.9 &plusmn; 23.1</td><td class="num">1,031.8 &plusmn; 36.4</td><td class="num">2.13 &plusmn; 0.08</td></tr>
+    <tr><td>Terna day-ahead (external reference)</td><td class="num">752.5</td><td class="num">989.3</td><td class="num">2.26</td></tr>
+  </tbody>
+</table>
+
+<p><em>Baselines and Ridge.</em> The ladder behaves as Lecture 3 suggests: the constant (4,312.8 MW) is far behind; persistence improves to 3,208.4 MW; weekly seasonal naive reaches 2,105.5 MW, and the equal-weight average of persistence and weekly naive is worse in MAE (2,243.8 MW) although slightly better in RMSE (3,289.3 MW). Ridge with lags only reaches 1,075.2 MW; adding calendar features cuts MAE to 815.7 MW, and daily summaries bring it to 798.4 MW (RMSE 1,346.1 MW, MAPE 2.45%). On validation Ridge beats the weekly seasonal naive by 1,307.1 MW and is 45.9 MW worse than Terna in MAE and 356.8 MW worse in RMSE. Its errors concentrate on holidays (2,690.9 MW on 13 holidays) and days after holidays (1,583.7 MW on 11 days), against 700.4 MW on the 339 normal days; Terna has 636.4, 1,020.8 and 748.3 MW on the same groups. Ridge is strong at night (hours 1&ndash;6: 179.8 to 324.3 MW, better than Terna's 382.2 to 590.0 MW) and weak in daytime hours, peaking at 1,246.7 MW at hour 16.</p>
+
+<p><em>Calendar fusion for learned models.</em> The load-only sequence models do not beat Ridge: validation mean MAE is 1,153.0 MW (gru_load_h64) to 1,256.7 MW (lstm_load_h32) for RNNs, 942.9 MW for tcn_k3_load, 948.3 MW for patch_transformer_load and 3,161.1 MW for plain_cnn_load. Adding the 13 calendar features changes the picture: the best RNN, GRU calendar h64, reaches 689.6 &plusmn; 13.2 MW (RMSE 1,014.9 &plusmn; 24.1 MW, MAPE 2.08 &plusmn; 0.04%), which is 463.4 MW below its load-only counterpart; the best CNN, tcn_k2_calendar, reaches 753.3 &plusmn; 17.7 MW; the best attention model, patch_transformer_calendar, reaches 699.9 &plusmn; 23.1 MW (RMSE 1,031.8 &plusmn; 36.4 MW, MAPE 2.13 &plusmn; 0.08%). All four calendar-fusion RNNs beat Ridge, whereas all four load-only RNNs are worse than it. For convolutions the K=2 versus K=3 calendar difference (753.3 versus 774.3 MW) is smaller than the seed spread of the K=2 model (17.7 MW); we keep the lighter K=2 variant for its lower mean MAE and parameter count (16,920 versus 21,016), not because a kernel of size 2 is proven superior. For attention, raw hourly tokens with calendar (855.0 &plusmn; 75.5 MW) and daily patches without calendar (948.3 &plusmn; 22.5 MW) are both clearly worse than daily patches with calendar, so both tokenisation and calendar fusion matter.</p>
+
+<p><em>Best families compared.</em> The best validation model is GRU calendar h64. Against Ridge it improves MAE by 108.8 MW, RMSE by 331.2 MW and MAPE by 0.38 percentage points, and all three seeds beat Ridge (by 93.6 to 117.3 MW), so the margin is much larger than the 13.2 MW seed standard deviation. Against Terna the validation picture is mixed: the GRU mean has lower MAE (689.6 versus 752.5 MW, 62.9 MW lower) and lower MAPE (2.08% versus 2.26%) but higher RMSE (1,014.9 versus 989.3 MW, 25.6 MW higher); the representative seed 22 (MAE 682.9 MW) has RMSE 989.6 MW, essentially level with Terna. The best CNN is tied with Terna in MAE (753.3 versus 752.5 MW) but worse in RMSE and MAPE, and the best attention model is 52.7 MW below Terna in MAE but worse in RMSE. Attention is only 10.3 MW above the best RNN in mean MAE, far inside the run-to-run noise band of decision 22 (about 50&ndash;70 MW), so validation does not prove either family better; attention seed 11 reaches 675.6 MW, but we compare three-seed means. The representative-seed error analysis in notebook 04 shows where the GRU gains over Ridge: holidays (1,037.0 versus 2,690.9 MW), days after holidays (753.6 versus 1,583.7 MW), normal days (667.0 versus 700.4 MW), all seven weekdays and hours 7&ndash;24; Ridge stays better in hours 1&ndash;6.</p>
+
+<figure>
+  <img src="../figures/16_mae_by_hour_all.png" alt="Validation MAE by forecast hour for best Ridge, RNN, CNN, attention and Terna" style="width:82%;">
+  <figcaption>Figure 16. Validation 2019 (363 days): MAE by forecast hour for the best model of each family and Terna. Representative seeds: best RNN seed 22 (step 4), best CNN seed 33 (step 5), best attention seed 33 (step 6). Hour 1 is 00:00 local time and hour 24 is 23:00.</figcaption>
+</figure>
+
+<p>The hourly curves in Figure 16 show where the families differ. Ridge is the best model in the early hours (1&ndash;6) and peaks at 1,246.7 MW at hour 16 (15:00 local). The attention model is better than the best RNN in nine daytime hours (7&ndash;10, 14 and 16&ndash;19) and worse in the other 15, peaking at 958.5 MW at hour 12; the RNN peaks at 984.0 MW at hour 17 and the CNN at 1,077.5 MW at hour 18. Terna peaks at 1,091.8 MW at hour 23; Ridge beats Terna at night and in the late evening, while Terna is better from 07:00 to 18:00. These are single representative-seed curves, so they are descriptive.</p>
+
+<p><em>Attention inspection.</em> For the best patch model (seed 33) we built a separate inspection model that shares the trained layers and reproduces the forecasts (maximum scaled forecast difference 0.00e+00, score shape [363, 4, 7, 7], maximum row-sum deviation 2.38e-07). Figure 14 shows the average weight from the last patch query (day D&minus;1) to the seven key patches D&minus;7, ..., D&minus;1. On other weekdays (209 days) the mean weight to D&minus;1 is 0.5040, against 0.3295 on the 52 Mondays; weight to D&minus;7 is small in both groups (0.0485 on Mondays, 0.0417 on other weekdays). Individual heads differ strongly: on Mondays head 1 places 0.8797 on D&minus;1 while head 4 places 0.6417 on D&minus;5 and 0.0002 on D&minus;1; on Tuesday&ndash;Friday head 2 places 0.9104 on D&minus;1 while head 4 spreads weight over D&minus;5 to D&minus;2 (0.2378, 0.2274, 0.2345, 0.2122) and 0.0150 on D&minus;1. These weights are descriptive only: they say what the trained network attends to, not why a forecast is accurate or which day caused it. Attention weights are learned for predictive usefulness, are content-dependent, and individual heads have no guaranteed semantic meaning (Lecture 6 caution); the 102 weekend days are excluded from this comparison.</p>
+
+<figure>
+  <img src="../figures/14_attention_weights.png" alt="Patch Transformer average attention from the last patch to the seven daily patches" style="width:86%;">
+  <figcaption>Figure 14. Patch Transformer (patch_transformer_calendar, seed 33): average attention from the last patch query (day D&minus;1) to the seven daily key patches D&minus;7, ..., D&minus;1, per head and averaged over heads, for Mondays (52 days) and other weekdays Tuesday&ndash;Friday (209 days).</figcaption>
+</figure>
+
+<p><em>Prediction intervals.</em> For the same best attention model (seed 33) we formed 80% empirical prediction intervals by adding per-hour 10% and 90% residual quantiles from the 289 inner-validation days of 2018 to the 2019 forecasts (mean q10 &minus;890.4 MW, mean q90 1,156.2 MW, mean width 2,046.6 MW). On the 8,712 validation hours of 2019, 6,938 fall inside the interval, a coverage of 0.7964 or 79.64%, with per-hour coverage between 0.727 and 0.857; the interval is asymmetric, with a wider upper tail. The caveat is that the 2018 residuals come from the restored best-epoch model of the same run used for early stopping, so they are not a fresh holdout. Coverage was evaluated on 2019 only and not on 2020 test, and the intervals belong to the attention model, not to the final GRU.</p>
+
+<p><em>Model selection frozen before test.</em> Before any test evaluation we froze the final family on validation evidence only: GRU calendar h64, with Ridge and weekly seasonal naive kept as reference models and Terna as external reference only. The GRU had the lowest validation mean MAE, RMSE and MAPE and the smallest seed standard deviation (13.2 MW versus 23.1 MW for attention and 17.7 MW for CNN). Attention was cheaper to train (163.0 s for nine runs versus 5,233.3 s for the 24 RNN runs), but the final test needs one refit, both models are tiny at prediction time, and accuracy plus seed stability tipped the choice to the RNN, while the 10.3 MW validation difference is inside the noise band (decision 30). The 2020 test partition had not been scored or inspected for this choice.</p>
+
+<h2>7 Final test</h2>
+
+<p><em>Refit and one-time evaluation.</em> Following the frozen protocol, all preprocessing was refitted on training plus validation only (1,808 target days, 2015-01-09 to 2019-12-31): the new load and target scaler has mean 33,258.6 MW and standard deviation 7,567.0 MW, the 13 calendar features were standardized on the 1,808 rows, and the Ridge 83-feature scaler and 24 &times; 83 coefficient matrix were refitted with the frozen alpha 5.3367. The GRU calendar h64 (16,152 parameters) was retrained with seeds 11, 22 and 33 on 1,446 inner-train days (2015-01-09 to 2019-01-01) with early stopping on the chronological last 20%, 362 inner-validation days (2019-01-02 to 2019-12-31, inside 2019); epochs run and best epochs were 128/118, 115/105 and 150/140, and the three jobs took 1,326.9 s (22.1 min) on three worker processes. Notebook 07 had been developed with SCORE_TEST=False, which fits every model and produces test predictions without printing any test metric or writing result files. With SCORE_TEST=True it was executed once; the output reads &ldquo;TEST EVALUATED ONCE ON 2026-12-19 05:50:56&rdquo;. After that run no model, feature, hyperparameter, seed or code cell was changed; only the notebook's Observations markdown and reporting files were updated.</p>
+
+<p><em>Transparency note.</em> We record one detail about the test discipline (decision 34). Before the official run, a formatting smoke test in a temporary copy outside the project used fake GRU predictions with scoring switched on, so the deterministic test numbers of the weekly seasonal naive, Ridge and Terna were printed once in that copy; the GRU was never scored there. Between the smoke test and the official run no model, feature, hyperparameter, seed or code cell was changed, and the deterministic rows are identical in both. The frozen GRU was therefore scored exactly once, and nothing was tuned after any test number was seen.</p>
+
+<table>
+  <caption>Table 4. One-time test results on 2020-01-01 to 2020-09-30 (273 days), overall, in the lockdown period 2020-03-09 to 2020-05-03 (55 days) and outside lockdown (218 days). GRU primary row is mean &plusmn; std over seeds 11/22/33; the seed-average ensemble is a clearly labelled secondary row.</caption>
+  <thead>
+    <tr>
+      <th rowspan="2">Model</th>
+      <th colspan="3" class="c">Overall (273 days)</th>
+      <th colspan="3" class="c">Lockdown (55 days)</th>
+      <th colspan="3" class="c">Non-lockdown (218 days)</th>
+    </tr>
+    <tr>
+      <th class="num">MAE</th><th class="num">RMSE</th><th class="num">MAPE (%)</th>
+      <th class="num">MAE</th><th class="num">RMSE</th><th class="num">MAPE (%)</th>
+      <th class="num">MAE</th><th class="num">RMSE</th><th class="num">MAPE (%)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>Weekly seasonal naive</td><td class="num">1,993.5</td><td class="num">3,119.8</td><td class="num">6.45</td><td class="num">2,087.2</td><td class="num">2,932.1</td><td class="num">8.22</td><td class="num">1,969.8</td><td class="num">3,165.5</td><td class="num">6.00</td></tr>
+    <tr><td>Ridge (83 features, alpha 5.3367)</td><td class="num">909.8</td><td class="num">1,433.8</td><td class="num">3.08</td><td class="num">1,817.0</td><td class="num">2,422.9</td><td class="num">7.11</td><td class="num">680.9</td><td class="num">1,045.6</td><td class="num">2.06</td></tr>
+    <tr><td>GRU gru_calendar_h64 (mean &plusmn; std of 3 seeds)</td><td class="num">802.6 &plusmn; 55.8</td><td class="num">1,156.1 &plusmn; 107.0</td><td class="num">2.71 &plusmn; 0.20</td><td class="num">1,250.8 &plusmn; 308.2</td><td class="num">1,650.4 &plusmn; 384.1</td><td class="num">4.97 &plusmn; 1.15</td><td class="num">689.5 &plusmn; 48.3</td><td class="num">982.7 &plusmn; 92.2</td><td class="num">2.14 &plusmn; 0.16</td></tr>
+    <tr><td>GRU seed-average ensemble (secondary)</td><td class="num">732.7</td><td class="num">1,048.8</td><td class="num">2.46</td><td class="num">1,115.2</td><td class="num">1,488.9</td><td class="num">4.43</td><td class="num">636.2</td><td class="num">904.6</td><td class="num">1.96</td></tr>
+    <tr><td>Terna day-ahead (external reference)</td><td class="num">719.8</td><td class="num">978.2</td><td class="num">2.32</td><td class="num">704.3</td><td class="num">934.2</td><td class="num">2.73</td><td class="num">723.8</td><td class="num">988.9</td><td class="num">2.22</td></tr>
+  </tbody>
+</table>
+<p class="tnote">MAE and RMSE in MW to one decimal place, MAPE in % to two decimals.</p>
+
+<p><em>Overall test.</em> On the 273 test days of 2020 (Table 4) the weekly seasonal naive has MAE 1,993.5 MW and Ridge 909.8 MW (RMSE 1,433.8 MW, MAPE 3.08%). The frozen GRU mean has MAE 802.6 &plusmn; 55.8 MW, RMSE 1,156.1 &plusmn; 107.0 MW and MAPE 2.71 &plusmn; 0.20%; its seeds are 814.5, 851.5 and 741.8 MW in MAE (RMSE 1,180.1, 1,249.1 and 1,039.2 MW; MAPE 2.73%, 2.90% and 2.50%). The GRU mean beats Ridge overall by 107.2 MW MAE, 277.7 MW RMSE and 0.37 percentage points MAPE, and all three seeds beat Ridge in MAE (by 58.3 to 168.1 MW), although seed 22's margin of 58.3 MW is inside the noise band of decision 22. Against Terna the primary GRU row loses overall: 802.6 versus 719.8 MW MAE (82.7 MW higher), 1,156.1 versus 978.2 MW RMSE (178.0 MW higher) and 2.71% versus 2.32% MAPE (+0.39 percentage points). Every seed loses to Terna in MAE (the best, seed 33, is 741.8 versus 719.8 MW, +21.9 MW), and the clearly labelled secondary seed-average ensemble is also worse than Terna overall (732.7 versus 719.8 MW MAE, +12.8 MW; 1,048.8 versus 978.2 MW RMSE; 2.46% versus 2.32% MAPE). On the 2020 test Terna remains the best overall predictor and our frozen GRU does not beat it.</p>
+
+<p><em>Test versus validation.</em> On 2019 validation the ranking in MAE was GRU mean 689.6 &lt; Terna 752.5 &lt; Ridge 798.4 MW. On test the errors of both fitted models rise: GRU mean 802.6 versus 689.6 MW (+113.0 MW) and Ridge 909.8 versus 798.4 MW (+111.4 MW), while Terna improves from 752.5 to 719.8 MW (&minus;32.7 MW). The GRU margin over Ridge is similar in the two periods (107.2 MW on test, 108.8 MW on validation), but the comparison with Terna reverses: the GRU mean was 62.9 MW below Terna on validation and is 82.7 MW above it on test. The seed dispersion also grows, from 13.2 MW MAE standard deviation on validation to 55.8 MW on test, concentrated in the lockdown months. The validation advantage over Terna did not transfer to test, and we do not change the model after seeing this.</p>
+
+<p><em>Regime shift: lockdown versus non-lockdown.</em> The split into the 55 lockdown days and the 218 remaining days makes the reason visible. Outside lockdown the GRU mean and Ridge are essentially tied in MAE (689.5 versus 680.9 MW; Ridge is 8.6 MW better), while the GRU mean is better in RMSE (982.7 versus 1,045.6 MW, &minus;62.9 MW) and slightly worse in MAPE (2.14% versus 2.06%). Against Terna outside lockdown the GRU mean is slightly better in MAE (689.5 versus 723.8 MW, &minus;34.3 MW), RMSE (982.7 versus 988.9 MW, &minus;6.2 MW) and MAPE (2.14% versus 2.22%), and the secondary ensemble is lower still (636.2 MW MAE), though it is not the frozen primary row. Inside lockdown both fitted models deteriorate sharply: GRU mean MAE rises from 689.5 to 1,250.8 MW (+561.3 MW), RMSE from 982.7 to 1,650.4 MW (+667.7 MW) and MAPE from 2.14% to 4.97% (+2.82 percentage points), with a seed standard deviation of 308.2 MW; Ridge rises from 680.9 to 1,817.0 MW (+1,136.1 MW) and from 2.06% to 7.11% MAPE. Terna's lockdown MAE of 704.3 MW is slightly below its non-lockdown 723.8 MW. This is a distribution or regime shift in the sense of Lecture 2: the level and daily shape of load in March&ndash;May 2020 no longer follow the relation between past window, calendar and next-day load learned on 2015&ndash;2019, so models fitted before 2020 extrapolate a changed regime. In April 2020 Ridge's MAE is 1,912.7 MW, worse than the weekly seasonal naive (1,421.6 MW), while the GRU mean is 1,259.7 MW and Terna 662.5 MW. Terna's operational day-ahead procedure presumably reacts to current system conditions, while our models only see the frozen 2015&ndash;2019 training distribution. The overall MAE win of the GRU over Ridge is therefore driven by the lockdown months, where Ridge suffers more, not by a clear normal-period advantage. This does not justify tuning on test; it means that a model trained once on pre-2020 data cannot be assumed to stay calibrated after a regime break.</p>
+
+<figure>
+  <img src="../figures/18_test_mae_by_month.png" alt="Test MAE by calendar month for the seasonal naive, Ridge, GRU and Terna" style="width:78%;">
+  <figcaption>Figure 18. Test 2020-01-01 to 2020-09-30: MAE by calendar month for the weekly seasonal naive, Ridge (83 features), the GRU gru_calendar_h64 (mean of three seeds with &plusmn; one seed standard deviation) and Terna's day-ahead forecast.</figcaption>
+</figure>
+
+<p><em>Monthly and hourly slices.</em> Figure 18 shows the monthly test MAE. The GRU mean beats both Ridge and Terna in January (564.8 versus 741.2 and 719.6 MW) and July (686.5 versus 693.9 and 832.9 MW), while Ridge is best in February (492.8 MW), May (580.8 MW) and September (471.1 MW) and Terna in March, April, June (585.6 MW) and marginally August (959.5 MW versus 969.9 MW). In March 2020 the GRU mean is 1,000.9 MW, Ridge 1,474.0 MW and Terna 746.7 MW. By forecast hour on test (hourly table in notebook 07), the GRU ensemble (secondary) beats Ridge in 17 hours (7&ndash;22 and 24) and loses in hours 1&ndash;6 and 23, where Ridge is better (for example hour 1: 173.7 MW for Ridge, 284.2 MW for the GRU ensemble, 470.8 MW for Terna). Peak hourly MAE is 994.4 MW for the GRU ensemble at hour 18, 1,429.9 MW for Ridge at hour 11, 951.8 MW for Terna at hour 23 and 2,686.4 MW for the weekly seasonal naive at hour 16. The GRU ensemble beats Terna in hours 1&ndash;5, 13 and 20&ndash;24 but not overall.</p>
+
+<figure>
+  <img src="../figures/19_test_lockdown_week.png" alt="Lockdown week and normal summer week 2020: actual load and forecasts" style="width:82%;">
+  <figcaption>Figure 19. Two test weeks: the lockdown week 2020-04-06 to 2020-04-12 (top) and the normal summer week 2020-07-06 to 2020-07-12 (bottom). Lines show actual load, Ridge (83 features), the GRU seed-average ensemble (secondary row) and Terna's day-ahead forecast.</figcaption>
+</figure>
+
+<p>Figure 19 shows the two example weeks. In the lockdown week 2020-04-06 to 2020-04-12 the weekly MAE is 2,497.6 MW for Ridge, 1,350.7 MW for the GRU seed-average ensemble and 522.1 MW for Terna; Ridge over-predicts the daytime load for most of the week while Terna follows the reduced load closely. In the normal summer week 2020-07-06 to 2020-07-12 the weekly MAE is 793.1 MW for Ridge, 691.1 MW for the GRU ensemble and 765.0 MW for Terna. The week panels use the secondary seed-average ensemble and show the same pattern as the slice tables: the GRU helps most in normal weeks and during the daytime profile, Terna is far ahead in the lockdown, and Ridge is the most damaged by the level shift.</p>
+
+<p><em>The Terna timing caveat.</em> All comparisons with Terna carry the information-timing caveat of decision 17. Our forecast origin is 00:00 local time of day D, so our models use the whole of day D&minus;1; a day-ahead TSO forecast such as Terna's is prepared earlier on day D&minus;1, before the day-ahead market closes, and therefore sees several fewer hours of D&minus;1. This asymmetry explains why Ridge can beat Terna in the first hours of the day on validation (errors of 179.8 to 324.3 MW versus 382.2 to 590.0 MW) without our claiming a better model. The Terna comparison is a reference, not a fair contest, and both the validation win of the GRU over Terna and the overall test loss should be read together with this caveat.</p>
+
+<p><em>Run-to-run noise.</em> The spread between seeds is not the only source of variation. Decision 22 records that a first, faster implementation using custom layers with PyTorch fused kernels gave 757.0 &plusmn; 72.0 MW for the same best GRU configuration; we replaced it with standard keras.layers.LSTM and keras.layers.GRU layers, which are easier to explain line by line with course tools, and reran all 24 jobs to obtain the 689.6 &plusmn; 13.2 MW validation row used here. The gap between the two runs shows that RNN results can move by tens of MW between runs. We therefore compare models through three-seed means and do not over-read differences below roughly 50&ndash;70 MW, which is also why the 10.3 MW attention&ndash;RNN gap and the 45.1 MW CNN&ndash;Ridge gap are reported as small rather than decisive. The larger test seed spread of 55.8 MW MAE shows the same sensitivity under a changed regime.</p>
+
+<h2>8 Limitations and what we would do next</h2>
+
+<p>This project compares a small set of models on one national series under a frozen protocol. Several limitations remain.</p>
+
+<p><em>Weather and known-future covariates.</em> The models use only past load and the calendar of day D. Actual solar and wind generation for day D is unknown at the origin and is missing for 6,597 and 8,743 cells of the dataset, so we leave it out. Temperature and other weather drivers affect demand through heating and cooling, but realized day-D weather is an unknown-future covariate. The natural next step is to add weather forecasts, or day-ahead solar and wind generation forecasts, issued before the origin as known-future inputs, and to test whether they help most in the hours and seasons where our errors are largest. Past solar and wind could also be added as extra past-observed channels; we did not test this.</p>
+
+<p><em>Retraining and monitoring under regime shift.</em> A model fitted once on 2015&ndash;2019 data did not stay calibrated in the spring 2020 lockdown: GRU mean MAE rose from 689.5 MW outside lockdown to 1,250.8 MW inside it, and the test seed standard deviation was 55.8 MW against 13.2 MW on validation. In deployment we would monitor rolling errors by hour and day type, watch for changes in the input distribution, and retrain or roll the training window once enough post-shift data has accumulated, possibly with explicit regime indicators. A validation scheme that contains a past shock would be more informative than one year of calm data. We would not use the first shock weeks to tune a model and then claim an unbiased score on the same weeks, which is why we kept the test protocol frozen here.</p>
+
+<p><em>DST alignment.</em> Decision 16 records a known approximation in the window layout, kept on purpose. The seven 24-hour blocks of the 168-hour window are aligned to local calendar days only when the window contains no DST transition; for windows spanning a 23- or 25-hour day, the D&minus;7 block and the daily-summary blocks are shifted by one hour. This affects only the few weeks after each DST change. Causality is not affected, because all positions are still before the origin, and fixing the alignment would complicate the code for a marginal gain; a cleaner indexing scheme would be the first thing to change if the project were extended to more years or higher-frequency data.</p>
+
+<p><em>A fair-timing comparison with Terna.</em> Our origin at 00:00 of day D is later than the time at which Terna prepares its day-ahead forecast on day D&minus;1. To compare models on equal information we would need to move the origin to Terna's publication time (for example by fixing a cut-off earlier on D&minus;1), rebuild the windows accordingly, and re-run the selected models. Only then would a win or loss against Terna be interpretable as model quality rather than as extra hours of information. The present comparison is useful as an external reference but is not a fair contest.</p>
+
+<p><em>Other limits.</em> The evaluation covers 273 test days from January to September 2020, with no autumn or winter days and with a unique shock in the middle, so the overall test numbers mix normal-period performance and regime failure. Uncertainty was quantified only for the best attention model on 2019 validation, with residuals from a set used for early stopping; we did not build intervals for the final GRU or evaluate them on test. Finally, we compare only one series, three seeds per neural configuration and a single training-budget setting per architecture, so small differences in the tables should be read with the run-to-run noise band in mind.</p>
+
+<h2>References</h2>
+<div class="refs">
+<p>[1] Box, G. E. P., Jenkins, G. M., Reinsel, G. C., &amp; Ljung, G. M. (2015). <em>Time Series Analysis: Forecasting and Control</em> (5th ed.). Wiley.</p>
+<p>[2] Hyndman, R. J., &amp; Athanasopoulos, G. (2021). <em>Forecasting: Principles and Practice</em> (3rd ed.). OTexts.</p>
+<p>[3] Shumway, R. H., &amp; Stoffer, D. S. (2025). <em>Time Series Analysis and Its Applications</em> (5th ed.). Springer.</p>
+<p>[4] Open Power System Data. <em>Time series data package</em>, version 2020-10-06. https://open-power-system-data.org/</p>
+<p>[5] ENTSO-E. <em>Transparency Platform</em>. https://transparency.entsoe.eu/</p>
+<p>[6] Terna S.p.A., Rete Elettrica Nazionale. https://www.terna.it/</p>
+</div>
+
+</body>
+</html>
