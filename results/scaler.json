@@ -1,0 +1,6 @@
+{
+  "mean": 33165.90501730104,
+  "std": 7525.095427374567,
+  "fit_on": "training targets Y[train], target days 2015-01-09 to 2018-12-31",
+  "ddof": 0
+}
