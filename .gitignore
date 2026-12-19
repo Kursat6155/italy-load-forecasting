@@ -1,0 +1,16 @@
+# Python virtual environment and caches
+.venv/
+__pycache__/
+*.pyc
+
+# Notebook checkpoints
+.ipynb_checkpoints/
+
+# macOS
+.DS_Store
+
+# Quick-look thumbnail of the slide deck (presentation/figs/*.png are kept)
+presentation/*.png
+
+# Local data CSV (rebuilt with scripts/download_data.py)
+veri/*.csv
