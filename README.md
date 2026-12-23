@@ -220,6 +220,9 @@ Then open and run the notebooks in order from `01` to `07`:
 5. `notebooks/05_convolutional_models.ipynb` - causal CNN/TCN models, receptive fields, validation comparison
 6. `notebooks/06_attention_models.ipynb` - raw-token and patch Transformers, attention inspection, selection frozen
 7. `notebooks/07_final_test.ipynb` - refit on train plus validation and one-time test evaluation
+8. `notebooks/00_project_flowchart.ipynb` - flowchart of the whole project
+9. `notebooks/08_live_demo.ipynb` - interactive Ridge what-if demo on 2019 validation days, never uses the 2020 test
+10. `notebooks/09_feature_proof.ipynb` - checks that the 83 features only read past hours
 
 Notebook `04` is the slow step: about 1.5 hours on CPU (24 RNN runs, about 87
 minutes of training). The Keras models run with the PyTorch backend on CPU, as
@@ -240,13 +243,14 @@ italy-load-forecasting/
 |-- veri/
 |   `-- README.md            data source, attribution, column mapping, MD5
 |-- scripts/
-|   `-- download_data.py     rebuilds veri/italy_load_hourly_2015_2020.csv from OPSD
+|   |-- download_data.py     rebuilds veri/italy_load_hourly_2015_2020.csv from OPSD
+|   `-- live_demo.py         interactive Ridge what-if demo on 2019 validation days
 |-- src/                     shared helpers: windows, splits, metrics, features, models
-|-- notebooks/               01-07, executed in order
+|-- notebooks/               00, 01-09, executed in order
 |-- figures/                 figures produced by the notebooks
 |-- results/                 validation and test CSV files, sample audit, scaler
-|-- report/                  report.pdf and report.html
-`-- presentation/            sunum.pptx, figs/ and make_slides.py
+|-- report/                  report.pdf, report.html and annotated_deck.html/.pdf
+`-- presentation/            sunum.pptx, final_presentation.pptx/.pdf, figs/, make_slides.py, make_final_deck.py
 ```
 
 ## Report, slides and decision log

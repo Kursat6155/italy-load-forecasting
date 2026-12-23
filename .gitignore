@@ -14,3 +14,6 @@ presentation/*.png
 
 # Local data CSV (rebuilt with scripts/download_data.py)
 veri/*.csv
+00_SUNUM_VE_DOKUMANLAR/
+
+demo_output/
