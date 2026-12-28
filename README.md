@@ -253,6 +253,10 @@ italy-load-forecasting/
 `-- presentation/            sunum.pptx, final_presentation.pptx/.pdf, figs/, make_slides.py, make_final_deck.py
 ```
 
+## See the building blocks at work
+
+Two interactive simulations show the operations inside the CNN and attention models: [convolution](https://eigenarium.com/en/sim/convolution/) and [attention](https://eigenarium.com/en/sim/attention/). They are part of Eigenarium, my free simulation site.
+
 ## Report, slides and decision log
 
 - [report/report.pdf](report/report.pdf) - project report (PDF); HTML version in
