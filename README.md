@@ -255,8 +255,6 @@ italy-load-forecasting/
 `-- presentation/            sunum.pptx, final_presentation.pptx/.pdf, figs/, make_slides.py, make_final_deck.py
 ```
 
-## See the building blocks at work
-
 ## Report, slides and decision log
 
 - [report/report.pdf](report/report.pdf) - project report (PDF); HTML version in
