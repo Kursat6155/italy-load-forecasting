@@ -1,4 +1,6 @@
-# Day-ahead forecasting of Italian electricity demand: from baselines to attention
+# Italy Load Forecasting: Day-Ahead Electricity Demand from Baselines to Attention
+
+A tested time-series project that forecasts 24 hourly values of Italian electricity load from past load and calendar data, comparing baselines with RNN, CNN and attention models.
 
 Kursat Deniz
 
@@ -255,8 +257,6 @@ italy-load-forecasting/
 
 ## See the building blocks at work
 
-Two interactive simulations show the operations inside the CNN and attention models: [convolution](https://eigenarium.com/en/sim/convolution/) and [attention](https://eigenarium.com/en/sim/attention/). They are part of Eigenarium, my free simulation site.
-
 ## Report, slides and decision log
 
 - [report/report.pdf](report/report.pdf) - project report (PDF); HTML version in
@@ -264,6 +264,14 @@ Two interactive simulations show the operations inside the CNN and attention mod
 - [presentation/sunum.pptx](presentation/sunum.pptx) - oral-exam slides
 - [DECISIONS.md](DECISIONS.md) - log of design choices, leakage checks and
   things that did not work
+
+## Related simulations
+
+- [Attention](https://eigenarium.com/en/sim/attention/): queries, keys and values step by step.
+- [Convolution](https://eigenarium.com/en/sim/convolution/): what a sliding filter does to a signal.
+- [Neural Network](https://eigenarium.com/en/sim/neural-network/): training a small network from scratch.
+
+[Eigenarium](https://eigenarium.com/en/) is my free, open collection of interactive science simulations.
 
 ## License
 
